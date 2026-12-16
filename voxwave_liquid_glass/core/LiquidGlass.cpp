@@ -124,43 +124,52 @@ void LiquidGlass::attachTo (juce::Component& r)
     if (capturePath.isNotEmpty())
     {
         juce::Component::SafePointer<juce::Component> safeRoot (root);
-        juce::Timer::callAfterDelay (1500, [this, safeRoot, capturePath]
+
+        auto write = [safeRoot, capturePath] (juce::Image glLayer)
+        {
+            if (safeRoot == nullptr)
+                return;
+            auto* c = safeRoot.getComponent();
+            const float scale = glLayer.isValid() ? (float) glLayer.getWidth() / (float) c->getWidth() : 2.0f;
+            auto components = c->createComponentSnapshot (c->getLocalBounds(), true, scale);
+            juce::Image out (juce::Image::ARGB, components.getWidth(), components.getHeight(), true);
+            {
+                juce::Graphics g (out);
+                if (glLayer.isValid())
+                    g.drawImage (glLayer, out.getBounds().toFloat());
+                g.drawImageAt (components, 0, 0);
+            }
+            const juce::File file (capturePath);
+            file.deleteFile();
+            juce::FileOutputStream stream (file);
+            juce::PNGImageFormat().writeImageToStream (out, stream);
+            DBG ("VoxWave Liquid Glass capture: " << file.getFullPathName());
+        };
+
+        // Waits (up to ~6 s) until the GL pipeline is running, then grabs a frame.
+        auto attempt = std::make_shared<std::function<void (int)>>();
+        *attempt = [this, safeRoot, write, weak = std::weak_ptr<std::function<void (int)>> (attempt)] (int triesLeft)
         {
             const auto& all = hosts();
             if (safeRoot == nullptr || std::find (all.begin(), all.end(), this) == all.end() || root != safeRoot.getComponent())
                 return;
-
-            auto write = [safeRoot, capturePath] (juce::Image glLayer)
-            {
-                if (safeRoot == nullptr)
-                    return;
-                auto* c = safeRoot.getComponent();
-                const float scale = glLayer.isValid() ? (float) glLayer.getWidth() / (float) c->getWidth() : 2.0f;
-                auto components = c->createComponentSnapshot (c->getLocalBounds(), true, scale);
-                juce::Image out (juce::Image::ARGB, components.getWidth(), components.getHeight(), true);
-                {
-                    juce::Graphics g (out);
-                    if (glLayer.isValid())
-                        g.drawImage (glLayer, out.getBounds().toFloat());
-                    g.drawImageAt (components, 0, 0);
-                }
-                const juce::File file (capturePath);
-                file.deleteFile();
-                juce::FileOutputStream stream (file);
-                juce::PNGImageFormat().writeImageToStream (out, stream);
-                DBG ("VoxWave Liquid Glass capture: " << file.getFullPathName());
-            };
 
             if (isRendering())
             {
                 captureNextFrame (write);
                 safeRoot->repaint();
             }
+            else if (triesLeft > 0)
+            {
+                if (auto next = weak.lock())
+                    juce::Timer::callAfterDelay (250, [next, triesLeft] { (*next) (triesLeft - 1); });
+            }
             else
             {
                 write ({});
             }
-        });
+        };
+        juce::Timer::callAfterDelay (1000, [attempt] { (*attempt) (20); });
     }
 }
 
