@@ -28,3 +28,16 @@ target_link_libraries(LiquidGlassDemo PRIVATE
     juce::juce_audio_utils
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+
+# Minimal plugin host: opens a plugin editor for screenshots / CPU measurements
+juce_add_gui_app(EditorHost PRODUCT_NAME "EditorHost")
+target_sources(EditorHost PRIVATE tools/EditorHost/EditorHost.cpp)
+juce_generate_juce_header(EditorHost)
+target_compile_definitions(EditorHost PRIVATE
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=1
+    JUCE_APPLICATION_NAME_STRING="EditorHost"
+    JUCE_APPLICATION_VERSION_STRING="1.0")
+target_link_libraries(EditorHost PRIVATE
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)

@@ -47,7 +47,16 @@ public:
     /** If `litValue` is given, the glass turns accent-coloured while the parameter holds that value. */
     GlassKnob (const juce::String& title, juce::AudioProcessorValueTreeState&,
                const juce::String& parameterID, std::optional<double> litValue = {});
+
+    /** A knob without a parameter attachment: set the range and the text
+        function on getSlider() and listen to onValueChange. */
+    explicit GlassKnob (const juce::String& title);
     ~GlassKnob() override;
+
+    void setTitleText (const juce::String& t) { titleText = t.toUpperCase(); repaint(); }
+
+    /** Called after the knob's own handling (attached knobs too). */
+    std::function<void()> onValueChange, onDragStart, onDragEnd;
 
     /** Title at the top of the slot, square knob of `knobSize` right below it. */
     void place (juce::Point<int> topCentre, int knobSize);
@@ -68,10 +77,12 @@ private:
     void valueChanged();
     void updateSurface();
 
-    const juce::String titleText;
+    void init();
+
+    juce::String titleText;
     const std::optional<double> litValue;
     juce::Slider slider;
-    juce::AudioProcessorValueTreeState::SliderAttachment attachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     double displayPosition = 0.0;
     GlassSurface surface { *this, GlassStyle::knob() };
     GlassAnimator animator { surface };

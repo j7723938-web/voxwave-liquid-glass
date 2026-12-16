@@ -117,6 +117,51 @@ void LiquidGlass::attachTo (juce::Component& r)
     context.attachTo (r);
     startTimerHz (30);
     rebuild (true);
+
+    // Test hook: VOXWAVE_GLASS_CAPTURE=/path/file.png writes one composited
+    // frame (glass layer + painted components) shortly after the editor opens.
+    const auto capturePath = juce::SystemStats::getEnvironmentVariable ("VOXWAVE_GLASS_CAPTURE", {});
+    if (capturePath.isNotEmpty())
+    {
+        juce::Component::SafePointer<juce::Component> safeRoot (root);
+        juce::Timer::callAfterDelay (1500, [this, safeRoot, capturePath]
+        {
+            const auto& all = hosts();
+            if (safeRoot == nullptr || std::find (all.begin(), all.end(), this) == all.end() || root != safeRoot.getComponent())
+                return;
+
+            auto write = [safeRoot, capturePath] (juce::Image glLayer)
+            {
+                if (safeRoot == nullptr)
+                    return;
+                auto* c = safeRoot.getComponent();
+                const float scale = glLayer.isValid() ? (float) glLayer.getWidth() / (float) c->getWidth() : 2.0f;
+                auto components = c->createComponentSnapshot (c->getLocalBounds(), true, scale);
+                juce::Image out (juce::Image::ARGB, components.getWidth(), components.getHeight(), true);
+                {
+                    juce::Graphics g (out);
+                    if (glLayer.isValid())
+                        g.drawImage (glLayer, out.getBounds().toFloat());
+                    g.drawImageAt (components, 0, 0);
+                }
+                const juce::File file (capturePath);
+                file.deleteFile();
+                juce::FileOutputStream stream (file);
+                juce::PNGImageFormat().writeImageToStream (out, stream);
+                DBG ("VoxWave Liquid Glass capture: " << file.getFullPathName());
+            };
+
+            if (isRendering())
+            {
+                captureNextFrame (write);
+                safeRoot->repaint();
+            }
+            else
+            {
+                write ({});
+            }
+        });
+    }
 }
 
 void LiquidGlass::detach()

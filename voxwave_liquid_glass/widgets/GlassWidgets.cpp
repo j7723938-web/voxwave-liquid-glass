@@ -14,25 +14,40 @@ namespace
 //==============================================================================
 GlassKnob::GlassKnob (const juce::String& title, juce::AudioProcessorValueTreeState& state,
                       const juce::String& parameterID, std::optional<double> litWhen)
-    : titleText (title.toUpperCase()), litValue (litWhen), attachment (state, parameterID, slider)
+    : titleText (title.toUpperCase()), litValue (litWhen)
+{
+    slider.setTitle (title);
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, parameterID, slider);
+
+    if (auto* p = state.getParameter (parameterID))
+        slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+
+    init();
+}
+
+GlassKnob::GlassKnob (const juce::String& title)
+    : titleText (title.toUpperCase())
+{
+    slider.setTitle (title);
+    slider.setRange (0.0, 1.0);
+    init();
+}
+
+void GlassKnob::init()
 {
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
     slider.setMouseDragSensitivity (220);
-    slider.setTitle (title);
     slider.getProperties().set ("vwGlass", true);
     slider.addMouseListener (this, false);
     addAndMakeVisible (slider);
 
-    if (auto* p = state.getParameter (parameterID))
-        slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
-
     displayPosition = slider.valueToProportionOfLength (slider.getValue());
     slider.getProperties().set ("vwDisplayPos", displayPosition);
     slider.onValueChange = [this] { valueChanged(); };
-    slider.onDragStart = [this] { animator.setPressed (true); };
-    slider.onDragEnd = [this] { animator.setPressed (false); };
+    slider.onDragStart = [this] { animator.setPressed (true); if (onDragStart) onDragStart(); };
+    slider.onDragEnd = [this] { animator.setPressed (false); if (onDragEnd) onDragEnd(); };
     valueChanged();
 }
 
@@ -52,6 +67,9 @@ void GlassKnob::valueChanged()
     }
     startTimerHz (60);
     slider.repaint();
+
+    if (onValueChange)
+        onValueChange();
 }
 
 void GlassKnob::setLarge (bool large)
