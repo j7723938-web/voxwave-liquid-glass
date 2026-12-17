@@ -180,6 +180,12 @@ public:
         return k;
     }
 
+    /** True if a knob of this size has room for its value text inside the body. */
+    static bool knobShowsValue (juce::Rectangle<float> sliderBounds, bool large)
+    {
+        return knobGeometry (sliderBounds, large).bodyRadius >= 22.0f;
+    }
+
     /** Glass knob body: faint radial dome gradient, specular spot top-left, rim. */
     static void drawGlassKnobBody (juce::Graphics& g, const VoxWaveTheme& t,
                                    const KnobGeometry& k, bool hover, bool lit)
@@ -260,6 +266,9 @@ public:
         g.fillEllipse (Rectangle<float> (dotRadius * 2.0f, dotRadius * 2.0f).withCentre (dot));
 
         // Value inside the knob. "35.0 %  (+10.5 dB)" is split into two lines.
+        // Knobs too small for readable text leave it to their owner (GlassKnob shows it in the title).
+        if (k.bodyRadius < 22.0f)
+            return;
         const auto valueText = slider.getTextFromValue (slider.getValue());
         const auto main = valueText.upToFirstOccurrenceOf ("(", false, false).trim();
         const auto sub  = valueText.fromFirstOccurrenceOf ("(", false, false).upToLastOccurrenceOf (")", false, false).trim();

@@ -46,8 +46,8 @@ void GlassKnob::init()
     displayPosition = slider.valueToProportionOfLength (slider.getValue());
     slider.getProperties().set ("vwDisplayPos", displayPosition);
     slider.onValueChange = [this] { valueChanged(); };
-    slider.onDragStart = [this] { animator.setPressed (true); if (onDragStart) onDragStart(); };
-    slider.onDragEnd = [this] { animator.setPressed (false); if (onDragEnd) onDragEnd(); };
+    slider.onDragStart = [this] { animator.setPressed (true); repaintTitleIfCompact(); if (onDragStart) onDragStart(); };
+    slider.onDragEnd = [this] { animator.setPressed (false); repaintTitleIfCompact(); if (onDragEnd) onDragEnd(); };
     valueChanged();
 }
 
@@ -67,6 +67,8 @@ void GlassKnob::valueChanged()
     }
     startTimerHz (60);
     slider.repaint();
+    if (slider.isMouseButtonDown())
+        repaintTitleIfCompact();
 
     if (onValueChange)
         onValueChange();
@@ -98,11 +100,28 @@ void GlassKnob::updateSurface()
     surface.setArea (k.body());
 }
 
+bool GlassKnob::isCompact() const
+{
+    return ! VoxWaveLookAndFeel::knobShowsValue (slider.getBounds().toFloat(), slider.getProperties().contains ("vwLarge"));
+}
+
 void GlassKnob::paint (juce::Graphics& g)
 {
-    g.setColour (VoxWaveLookAndFeel::theme (*this).textSecondary);
-    g.setFont (VoxWaveLookAndFeel::font (10.0f, true, 2.0f));
-    g.drawText (titleText, 0, 0, getWidth() + 2, titleHeight, juce::Justification::centredTop);
+    const auto& t = VoxWaveLookAndFeel::theme (*this);
+    const bool showValue = isCompact() && slider.isMouseOverOrDragging();
+    const auto text = showValue ? slider.getTextFromValue (slider.getValue()).upToFirstOccurrenceOf ("(", false, false).trim()
+                                : titleText;
+
+    // Wide letter spacing where it fits, tighter in narrow slots, then scale down.
+    const float width = (float) getWidth() + 2.0f;
+    auto font = VoxWaveLookAndFeel::font (10.0f, true, showValue ? 0.5f : 2.0f);
+    for (const float spacing : { 1.0f, 0.0f })
+        if (juce::GlyphArrangement::getStringWidth (font, text) > width)
+            font = VoxWaveLookAndFeel::font (10.0f, true, spacing);
+
+    g.setColour (showValue ? t.accent : t.textSecondary);
+    g.setFont (font);
+    g.drawFittedText (text, juce::Rectangle<int> (-1, 0, getWidth() + 2, titleHeight), juce::Justification::centredTop, 1, 0.75f);
 }
 
 bool GlassKnob::hitTest (int x, int y)

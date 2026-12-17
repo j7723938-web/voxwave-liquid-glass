@@ -309,6 +309,52 @@ void LiquidGlass::newOpenGLContextCreated()
     u.dark = GL::loc (p, "uDark");              u.tint = GL::loc (p, "uTint");
     u.rim = GL::loc (p, "uRim");
 
+    // Warm-up: some drivers (Intel on macOS) compile the final shader variant lazily on
+    // the first draw. renderOpenGL() runs while JUCE holds the message-thread lock, and
+    // such a compile can then stall the whole UI. Draw every program once here, into an
+    // offscreen target and into the window framebuffer, with and without blending.
+    {
+        juce::OpenGLFrameBuffer source, target;
+        if (source.initialise (context, 8, 8) && target.initialise (context, 8, 8))
+        {
+            auto drawAll = [this, &source] (int w, int h)
+            {
+                glViewport (0, 0, w, h);
+                glActiveTexture (GL_TEXTURE0);
+                glBindTexture (GL_TEXTURE_2D, source.getTextureID());
+                for (int blend = 0; blend < 2; ++blend)
+                {
+                    if (blend == 0) glDisable (GL_BLEND);
+                    else { glEnable (GL_BLEND); glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
+
+                    for (auto* program : { gl->background.get(), gl->copy.get(), gl->glass.get() })
+                    {
+                        program->use();
+                        glUniform1i (GL::loc (*program, "uSource"), 0);
+                        glUniform2f (GL::loc (*program, "uViewport"), (float) w, (float) h);
+                        gl->drawQuad (*program, 0.0f, 0.0f, (float) w, (float) h);
+                    }
+                }
+                glDisable (GL_BLEND);
+            };
+
+            target.makeCurrentRenderingTarget();
+            drawAll (8, 8);
+            target.releaseAsRenderingTarget();
+
+            drawAll (1, 1);   // window framebuffer; overwritten by the first real frame
+
+            // JUCE's component-image copy (OpenGLContext::copyTexture) has its own program,
+            // which would otherwise be compiled on the first frame under the message lock.
+            glActiveTexture (GL_TEXTURE0);
+            glBindTexture (GL_TEXTURE_2D, source.getTextureID());
+            for (const bool blend : { false, true })
+                context.copyTexture ({ 0, 0, 1, 1 }, { 0, 0, 8, 8 }, 1, 1, false, blend);
+            glBindTexture (GL_TEXTURE_2D, 0);
+            glFinish();
+        }
+    }
+
     {
         const juce::SpinLock::ScopedLockType sl (lock);
         backgroundDirty = panelsDirty = true;

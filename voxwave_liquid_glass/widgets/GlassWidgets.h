@@ -63,8 +63,8 @@ public:
     void resized() override;
     void paint (juce::Graphics&) override;
     bool hitTest (int x, int y) override;
-    void mouseEnter (const juce::MouseEvent&) override  { animator.setHover (true); }
-    void mouseExit (const juce::MouseEvent&) override   { animator.setHover (false); }
+    void mouseEnter (const juce::MouseEvent&) override  { animator.setHover (true);  repaintTitleIfCompact(); }
+    void mouseExit (const juce::MouseEvent&) override   { animator.setHover (false); repaintTitleIfCompact(); }
 
     void setLarge (bool large);
     void setTooltip (const juce::String& text) { slider.setTooltip (text); }
@@ -76,6 +76,9 @@ private:
     void timerCallback() override;
     void valueChanged();
     void updateSurface();
+    /** Small knobs have no room for the value inside: it replaces the title while hovered or dragged. */
+    bool isCompact() const;
+    void repaintTitleIfCompact()  { if (isCompact()) repaint (0, 0, getWidth(), titleHeight); }
 
     void init();
 
