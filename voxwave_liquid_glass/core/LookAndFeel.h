@@ -56,6 +56,17 @@ public:
 
     const VoxWaveTheme& getTheme() const noexcept { return currentTheme; }
 
+    /** False: classic look. Controls draw their own glass bodies (gradients and
+        highlights, no shader) even if they are Liquid Glass widgets. Set it before
+        the editor is created; LiquidGlass then never creates an OpenGL context. */
+    static inline bool shaderGlass = true;
+
+    /** True if the shader renders this component's glass body. */
+    static bool hasShaderBody (const juce::Component& c)
+    {
+        return shaderGlass && c.getProperties().contains ("vwGlass");
+    }
+
     /** Theme of the LookAndFeel a component is using (dark if it isn't ours). */
     static const VoxWaveTheme& theme (const juce::Component& c)
     {
@@ -255,7 +266,7 @@ public:
             g.strokePath (value, PathStrokeType (k.arcWidth, PathStrokeType::curved, PathStrokeType::rounded));
         }
 
-        if (! slider.getProperties().contains ("vwGlass"))   // shader-rendered glass otherwise
+        if (! hasShaderBody (slider))   // shader-rendered glass otherwise
             drawGlassKnobBody (g, t, k, hover, lit);
 
         // Position indicator dot
@@ -301,7 +312,7 @@ public:
 
         // Segments of the mode selector are painted by the selector itself;
         // Liquid Glass buttons get their body from the shader
-        if (button.getProperties().contains ("vwSegment") || button.getProperties().contains ("vwGlass"))
+        if (button.getProperties().contains ("vwSegment") || hasShaderBody (button))
             return;
 
         const auto r  = button.getLocalBounds().toFloat().reduced (0.5f);
@@ -359,7 +370,7 @@ public:
         const auto r = Rectangle<float> (0.0f, 0.0f, (float) width, (float) height).reduced (0.5f);
         const bool hover = box.isMouseOver (true);
 
-        if (box.getProperties().contains ("vwGlass"))
+        if (hasShaderBody (box))
         {
             Path arrow;
             const float ax = (float) width - 12.0f, ay = (float) height * 0.5f;
@@ -479,12 +490,12 @@ public:
         if (const auto* v = slider.getProperties().getVarPointer ("vwDisplayPos"))
             sliderPos = bottom - (float) static_cast<double> (*v) * (bottom - top);
 
-        const bool shaderGlass = slider.getProperties().contains ("vwGlass");
+        const bool shaderBody = hasShaderBody (slider);
 
         // Glass track
         const auto track = Rectangle<float> (cx - sliderTrackWidth * 0.5f, top - sliderTrackWidth * 0.5f,
                                              sliderTrackWidth, bottom - top + sliderTrackWidth);
-        if (! shaderGlass)
+        if (! shaderBody)
         {
             g.setColour (hover ? t.knobArcBg.withMultipliedAlpha (1.5f) : t.knobArcBg);
             g.fillRoundedRectangle (track, sliderTrackWidth * 0.5f);
@@ -521,7 +532,7 @@ public:
         k.bodyRadius = sliderThumbRadius;
         k.arcRadius = k.arcWidth = 0.0f;
 
-        if (! shaderGlass)
+        if (! shaderBody)
         {
             Path thumb;
             thumb.addEllipse (k.body());

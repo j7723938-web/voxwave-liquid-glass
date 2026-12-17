@@ -108,13 +108,16 @@ void LiquidGlass::attachTo (juce::Component& r)
 {
     detach();
     root = &r;
-    context.setRenderer (this);
-    context.setComponentPaintingEnabled (true);
-    context.setContinuousRepainting (false);
-   #if JUCE_MAC
-    context.setOpenGLVersionRequired (juce::OpenGLContext::openGL3_2);
-   #endif
-    context.attachTo (r);
+    if (VoxWaveLookAndFeel::shaderGlass)
+    {
+        context.setRenderer (this);
+        context.setComponentPaintingEnabled (true);
+        context.setContinuousRepainting (false);
+       #if JUCE_MAC
+        context.setOpenGLVersionRequired (juce::OpenGLContext::openGL3_2);
+       #endif
+        context.attachTo (r);
+    }
     startTimerHz (30);
     rebuild (true);
 
@@ -159,7 +162,7 @@ void LiquidGlass::attachTo (juce::Component& r)
                 captureNextFrame (write);
                 safeRoot->repaint();
             }
-            else if (triesLeft > 0)
+            else if (triesLeft > 0 && VoxWaveLookAndFeel::shaderGlass)
             {
                 if (auto next = weak.lock())
                     juce::Timer::callAfterDelay (250, [next, triesLeft] { (*next) (triesLeft - 1); });
@@ -177,7 +180,7 @@ void LiquidGlass::detach()
 {
     stopTimer();
     cancelPendingUpdate();
-    if (root != nullptr)
+    if (root != nullptr && context.isAttached())
         context.detach();
     root = nullptr;
     rendering = false;
@@ -197,6 +200,16 @@ void LiquidGlass::surfacesChanged()
         h->triggerAsyncUpdate();
 }
 
+void LiquidGlass::requestRepaint()
+{
+    if (root == nullptr)
+        return;
+    if (VoxWaveLookAndFeel::shaderGlass)
+        context.triggerRepaint();
+    else
+        root->repaint();
+}
+
 void LiquidGlass::setTheme (const VoxWaveTheme& t, float amount)
 {
     {
@@ -205,8 +218,7 @@ void LiquidGlass::setTheme (const VoxWaveTheme& t, float amount)
         glassAmount = juce::jlimit (0.0f, 1.0f, amount);
         backgroundDirty = panelsDirty = true;
     }
-    if (root != nullptr)
-        context.triggerRepaint();
+    requestRepaint();
 }
 
 void LiquidGlass::setBackgroundGrid (float opacity)
@@ -216,8 +228,7 @@ void LiquidGlass::setBackgroundGrid (float opacity)
         grid = opacity;
         backgroundDirty = panelsDirty = true;
     }
-    if (root != nullptr)
-        context.triggerRepaint();
+    requestRepaint();
 }
 
 void LiquidGlass::captureNextFrame (std::function<void (juce::Image)> callback)
@@ -226,8 +237,7 @@ void LiquidGlass::captureNextFrame (std::function<void (juce::Image)> callback)
         const juce::SpinLock::ScopedLockType sl (lock);
         capture = std::move (callback);
     }
-    if (root != nullptr)
-        context.triggerRepaint();
+    requestRepaint();
 }
 
 //==============================================================================
@@ -269,8 +279,7 @@ void LiquidGlass::rebuild (bool force)
         items = std::move (now);
         panelsDirty = panelsDirty || panelsChanged;
     }
-    if (root != nullptr)
-        context.triggerRepaint();
+    requestRepaint();
 }
 
 //==============================================================================
@@ -603,6 +612,92 @@ void LiquidGlass::renderOpenGL()
 }
 
 //==============================================================================
+namespace
+{
+    /** Classic look: true if the LookAndFeel draws this surface's body itself
+        (buttons and dropdowns, and the slider inside knobs and faders). */
+    bool bodyDrawnByLookAndFeel (const juce::Component& owner)
+    {
+        if (owner.getProperties().contains ("vwGlass"))
+            return true;
+        for (auto* child : owner.getChildren())
+            if (child->getProperties().contains ("vwGlass"))
+                return true;
+        return false;
+    }
+}
+
+void LiquidGlass::paintClassic (juce::Graphics& g, const VoxWaveTheme& t)
+{
+    using namespace juce;
+    const auto bounds = root->getLocalBounds().toFloat();
+    g.setGradientFill (ColourGradient (t.backgroundTop, 0.0f, 0.0f, t.backgroundBottom, bounds.getWidth(), bounds.getHeight(), false));
+    g.fillAll();
+
+    {
+        const auto frame = bounds.reduced (1.0f);
+        g.setColour (t.panelBorder);
+        g.drawRoundedRectangle (frame.reduced (0.5f), 16.0f, 1.0f);
+
+        ColourGradient edge (t.glassHighlight.withAlpha (0.0f), frame.getX() + 16.0f, 0.0f,
+                             t.glassHighlight.withAlpha (0.0f), frame.getRight() - 16.0f, 0.0f, false);
+        edge.addColour (0.5, t.glassHighlight.withMultipliedAlpha (0.6f));
+        g.setGradientFill (edge);
+        g.fillRect (Rectangle<float> (frame.getX() + 16.0f, frame.getY() + 1.0f, frame.getWidth() - 32.0f, 1.0f));
+    }
+
+    struct Body { Rectangle<float> area; const GlassSurface* surface; };
+    std::vector<Body> bodies;
+    for (auto* s : surfaces())
+    {
+        auto& owner = s->getOwner();
+        if (! s->isEnabled() || ! (root == &owner || root->isParentOf (&owner)) || ! owner.isShowing())
+            continue;
+        const auto area = root->getLocalArea (&owner, s->getArea());
+        if (! area.isEmpty())
+            bodies.push_back ({ area, s });
+    }
+
+    // Panels first: all shadows, then the panels on top of them
+    for (const auto& b : bodies)
+        if (b.surface->getStyle().layer == GlassStyle::panelLayer)
+            VoxWaveLookAndFeel::drawPanelShadow (g, t, b.area, b.surface->getStyle().cornerRadius);
+    for (const auto& b : bodies)
+        if (b.surface->getStyle().layer == GlassStyle::panelLayer)
+            VoxWaveLookAndFeel::drawGlassPanel (g, t, b.area, b.surface->getState().hover, b.surface->getStyle().cornerRadius);
+
+    for (const auto& b : bodies)
+    {
+        const auto& style = b.surface->getStyle();
+        const auto& state = b.surface->getState();
+        if (style.layer == GlassStyle::panelLayer)
+            continue;
+
+        auto r = b.area;
+        if (style.shape == GlassStyle::Shape::circle)
+        {
+            // Knob bodies come from the LookAndFeel, the shadow under them from here
+            const float d = jmin (r.getWidth(), r.getHeight());
+            Path body;
+            body.addEllipse (r.withSizeKeepingCentre (d, d));
+            VoxWaveLookAndFeel::drawShadowOutside (g, body, DropShadow (t.shadow.withMultipliedAlpha (1.2f),
+                                                                        roundToInt (t.shadowRadius * 1.4f), { 0, 3 }));
+            continue;
+        }
+        if (bodyDrawnByLookAndFeel (b.surface->getOwner()))
+            continue;
+
+        const float radius = style.shape == GlassStyle::Shape::capsule ? jmin (r.getWidth(), r.getHeight()) * 0.5f
+                                                                       : style.cornerRadius;
+        if (state.active > 0.01f)
+        {
+            g.setColour (t.accent.withAlpha (state.active));
+            g.fillRoundedRectangle (r, radius);
+        }
+        VoxWaveLookAndFeel::drawGlassPanel (g, t, r, state.hover, radius);
+    }
+}
+
 void LiquidGlass::paintFallback (juce::Graphics& g)
 {
     if (root == nullptr)
@@ -612,6 +707,11 @@ void LiquidGlass::paintFallback (juce::Graphics& g)
     {
         const juce::SpinLock::ScopedLockType sl (lock);
         t = theme;
+    }
+    if (! VoxWaveLookAndFeel::shaderGlass)
+    {
+        paintClassic (g, t);
+        return;
     }
     const auto b = root->getLocalBounds().toFloat();
     g.setGradientFill (juce::ColourGradient (t.backgroundTop, 0.0f, 0.0f, t.backgroundBottom, 0.0f, b.getHeight(), false));

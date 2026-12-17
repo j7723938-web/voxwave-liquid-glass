@@ -76,6 +76,8 @@ private:
 
     void rebuild (bool force);
     std::vector<Item> collectItems() const;
+    void paintClassic (juce::Graphics&, const VoxWaveTheme&);
+    void requestRepaint();
 
     struct GL;
     std::unique_ptr<GL> gl;   // GL-thread resources
